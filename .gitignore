@@ -1,0 +1,17 @@
+node_modules/
+**/.venv/
+
+# Pièces des dossiers Affaire (CNI, actes)
+affaire/backend/uploads/**
+!affaire/backend/uploads/.gitkeep
+!affaire/backend/uploads/.htaccess
+
+# Audio des mémos et des voix
+voice/data/**
+!voice/data/.gitkeep
+!voice/data/.htaccess
+voice/backend/.venv/
+
+.DS_Store
+Thumbs.db
+*.log
