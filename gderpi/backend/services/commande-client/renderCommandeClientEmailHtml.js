@@ -16,7 +16,8 @@ const { DEFAULTS } = require('../mail/gderpiMailTemplateDefaults');
 
 function buildCommandeTemplateVars({ commande, boutique, client, devis }) {
   const totaux = commande?.totaux || {};
-  const contactNom = devis?.contactNom
+  const contactNom = commande?.contactNom
+    || devis?.contactNom
     || client?.nom
     || client?.raisonSociale
     || 'Madame, Monsieur';
@@ -27,6 +28,7 @@ function buildCommandeTemplateVars({ commande, boutique, client, devis }) {
     objet: commande?.objet || '',
     contactNom,
     boutique: boutique?.nom || boutique?.libelle || '',
+    clientNumero: String(commande?.documentClient || commande?.referenceClient || devis?.documentClient || devis?.referenceClient || '').trim(),
     montantTtc: formatMoney(totaux.totalTtc),
     dateCommande: formatDateFr(commande?.createdAt)
   };
@@ -67,7 +69,7 @@ ${renderDocumentEmailHead()}
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:32px 16px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;">
-        ${renderDocumentEmailHeader({ type: 'commande_client', numero: vars.numero, boutique: vars.boutique })}
+        ${renderDocumentEmailHeader({ type: 'commande_client', numero: vars.numero, boutique: vars.boutique, clientNumero: vars.clientNumero })}
         ${renderDocumentEmailIntroRow(intro)}
         ${customBlock.html}
         ${renderDocumentEmailMetaRow('Objet', vars.objet)}

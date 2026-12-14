@@ -16,7 +16,8 @@ const { DEFAULTS } = require('../mail/gderpiMailTemplateDefaults');
 
 function buildAvoirTemplateVars({ commande, boutique, client, devis }) {
   const totaux = commande?.totaux || {};
-  const contactNom = devis?.contactNom
+  const contactNom = commande?.contactNom
+    || devis?.contactNom
     || client?.nom
     || client?.raisonSociale
     || 'Madame, Monsieur';
@@ -69,7 +70,13 @@ ${renderDocumentEmailHead()}
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f5f9;padding:32px 16px;">
     <tr><td align="center">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;">
-        ${renderDocumentEmailHeader({ type: 'avoir', numero: vars.numero, boutique: vars.boutique })}
+        ${renderDocumentEmailHeader({
+          type: 'avoir',
+          numero: vars.numero,
+          boutique: vars.boutique,
+          clientNumero: String(commande?.documentClient || commande?.referenceClient || devis?.documentClient || '').trim(),
+          commandeNumero: String(commande?.numero || '').trim()
+        })}
         ${renderDocumentEmailIntroRow(intro)}
         ${customBlock.html}
         ${renderDocumentEmailMetaRow("Facture d'origine", vars.factureOrigine)}

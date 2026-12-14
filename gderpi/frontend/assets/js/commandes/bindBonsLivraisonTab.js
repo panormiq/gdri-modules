@@ -25,10 +25,27 @@
     clients = res.data || [];
   }
 
+  function lignesLivreesLabel(bl) {
+    const lines = Array.isArray(bl?.lignes) ? bl.lignes : [];
+    if (!lines.length) return '—';
+    return lines.map((line) => {
+      const qty = Number(line.quantite) || 0;
+      const name = String(line.libelle || line.reference || 'article').trim();
+      return qty + ' × ' + name;
+    }).join(', ');
+  }
+
   function renderActions(bl) {
     const blId = bl.bonLivraisonId || bl.id;
-    return '<button type="button" class="btn btn-outline btn-sm gderpi-bl-pdf" data-bl-id="' + esc(blId) + '">PDF</button> ' +
-      '<button type="button" class="btn btn-outline btn-sm gderpi-bl-html" data-bl-id="' + esc(blId) + '">Aperçu</button>';
+    const Menu = global.GderpiListActionsMenu;
+    if (!Menu) return '';
+    return Menu.render(
+      [
+        { value: 'pdf', label: 'PDF' },
+        { value: 'html', label: 'Aperçu' }
+      ],
+      { attrs: { 'data-bl-id': blId } }
+    );
   }
 
   function renderRow(bl) {
@@ -43,18 +60,19 @@
       '<td><strong>' + esc(bl.numero || '—') + '</strong></td>' +
       '<td>' + fmtDate(bl.dateLivraison || bl.createdAt) + '</td>' +
       '<td>' + esc(clientLabel(bl.clientId)) + '</td>' +
+      (global.GderpiSuiviContact?.renderSuiviContactCell?.(bl) || '<td>—</td>') +
       '<td>' + cmdCell + '</td>' +
+      '<td>' + esc(lignesLivreesLabel(bl)) + '</td>' +
       '<td>' + esc(bl.objet || '—') + '</td>' +
-      '<td class="text-nowrap">' + renderActions(bl) + '</td>' +
+      '<td class="gderpi-cmd-actions-cell">' + renderActions(bl) + '</td>' +
       '</tr>';
   }
 
   function bindTableEvents(root) {
-    root.querySelectorAll('.gderpi-bl-pdf').forEach((btn) => {
-      btn.addEventListener('click', () => H().downloadBonLivraisonPdf(btn.dataset.blId).catch(handleErr));
-    });
-    root.querySelectorAll('.gderpi-bl-html').forEach((btn) => {
-      btn.addEventListener('click', () => H().previewBonLivraisonHtml(btn.dataset.blId).catch(handleErr));
+    global.GderpiListActionsMenu?.bind?.(root, async (action, _itemEl, menuEl) => {
+      const blId = menuEl.getAttribute('data-bl-id') || '';
+      if (action === 'pdf') return H().downloadBonLivraisonPdf(blId);
+      if (action === 'html') return H().previewBonLivraisonHtml(blId);
     });
     root.querySelectorAll('.gderpi-bl-cmd-link').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -80,7 +98,7 @@
     if (!tbody) return;
 
     if (!bons.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="text-muted">Aucun bon de livraison. Créez-en un depuis Commandes client.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" class="text-muted">Aucun bon de livraison. Créez-en un depuis Commandes client.</td></tr>';
       return;
     }
 

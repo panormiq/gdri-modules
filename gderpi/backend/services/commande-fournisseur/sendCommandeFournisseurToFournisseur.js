@@ -1,5 +1,5 @@
 /**
- * Envoie une commande fournisseur par e-mail au fournisseur (liens publics, sans pièce jointe).
+ * Envoie une commande fournisseur par e-mail au fournisseur, avec les plans des articles en pièces jointes.
  */
 
 const getCommandeFournisseurById = require('./getCommandeFournisseurById');
@@ -9,7 +9,9 @@ const parseCustomMessageFromPayload = require('../mail/parseCustomMessageFromPay
 const { parseEmailRecipientsFromPayload } = require('../mail/parseEmailRecipientsFromPayload');
 const resolveGderpiMailTemplate = require('../mail/resolveGderpiMailTemplate');
 const { getMailService, resolveSmtpProfileForSender } = require('../mail/MailHelper');
+const { buildGderpiMailContext } = require('../mail/gderpiMailDocumentTypes');
 const renderCommandeFournisseurEmailHtml = require('./renderCommandeFournisseurEmailHtml');
+const collectCommandeFournisseurPlanAttachments = require('./collectCommandeFournisseurPlanAttachments');
 const createGderpiPublicLink = require('../public/createGderpiPublicLink');
 const {
   buildCommandeFournisseurViewUrl,
@@ -65,6 +67,11 @@ async function sendCommandeFournisseurToFournisseur(db, entrepriseId, commandeFo
 
   const customMessage = parseCustomMessageFromPayload(payload);
   const mailTemplate = resolveGderpiMailTemplate(settings, 'commande_fournisseur');
+  const { attachments, labels: planLabels } = await collectCommandeFournisseurPlanAttachments(
+    db,
+    entrepriseId,
+    commande.lignes
+  );
 
   const { subject, html, bodyText } = renderCommandeFournisseurEmailHtml({
     commande,
@@ -73,7 +80,8 @@ async function sendCommandeFournisseurToFournisseur(db, entrepriseId, commandeFo
     mailTemplate,
     customMessage,
     viewUrl,
-    downloadUrl
+    downloadUrl,
+    planLabels
   });
 
   const mail = getMailService();
@@ -89,13 +97,17 @@ async function sendCommandeFournisseurToFournisseur(db, entrepriseId, commandeFo
     subject,
     body: bodyText,
     body_html: html,
+    attachments,
     profile,
     module_name: 'gderpi',
     entity_id: String(entrepriseId),
-    context: {
-      commandeFournisseurId: String(commandeFournisseurId),
-      action: 'send_commande_fournisseur'
-    }
+    context: buildGderpiMailContext({
+      action: 'send_commande_fournisseur',
+      documentType: 'commande_fournisseur',
+      documentId: commandeFournisseurId,
+      documentNumero: commande.numero,
+      extra: { commandeFournisseurId: String(commandeFournisseurId) }
+    })
   });
 
   if (!sendResult?.success) {

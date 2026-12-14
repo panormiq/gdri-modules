@@ -228,10 +228,14 @@ class MailService {
       collection_name = null
     } = options;
 
-    // Validation
-    if (!to || !subject || !body) {
-      throw new Error('to, subject et body sont requis');
+    const missing = [];
+    if (!to) missing.push('to');
+    if (!subject) missing.push('subject');
+    if (!body && !body_html) missing.push('body');
+    if (missing.length) {
+      throw new Error(missing.join(', ') + (missing.length > 1 ? ' sont' : ' est') + ' requis');
     }
+    const textBody = body || (typeof body_html === 'string' ? body_html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : '') || subject || ' ';
 
     // Déterminer profil SMTP et destinataire via routing
     const moduleConfig = this.moduleConfigs.get(module_name);
@@ -266,10 +270,10 @@ class MailService {
         email: from.email
       },
       subject,
-      body,
+      body: textBody,
       body_html: body_html || null,
-      attachments: attachments.length > 0 ? attachments.map(a => ({
-        filename: a.filename || a.path,
+      attachments: attachments.length > 0 ? attachments.map((a) => ({
+        filename: a.filename || a.path || 'document.pdf',
         path: a.path || null
       })) : [],
       status: 'pending',
@@ -285,12 +289,19 @@ class MailService {
         from: `${from.name} <${from.email}>`,
         to: routing.to || to,
         subject,
-        text: body,
+        text: textBody,
         html: body_html || null,
-        attachments: attachments.map(a => ({
-          filename: a.filename || a.path,
-          path: a.path || null
-        }))
+        attachments: attachments.map((a) => {
+          const file = { filename: a.filename || a.path || 'document.pdf' };
+          if (a.content) file.content = a.content;
+          else if (a.path) file.path = a.path;
+          if (a.contentType) file.contentType = a.contentType;
+          if (a.cid) {
+            file.cid = String(a.cid).replace(/^cid:/i, '');
+            file.contentDisposition = 'inline';
+          }
+          return file;
+        })
       };
       if (cc) mailOptions.cc = cc;
 

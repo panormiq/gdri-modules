@@ -12,12 +12,15 @@
  */
 
 const createFromDevis = require('../services/commande-client/createFromDevis');
+const createCommandeClient = require('../services/commande-client/createCommandeClient');
 const listCommandesClient = require('../services/commande-client/listCommandesClient');
 const getCommandeClientById = require('../services/commande-client/getCommandeClientById');
 const updateCommandeClientStatus = require('../services/commande-client/updateCommandeClientStatus');
 const updateCommandeClient = require('../services/commande-client/updateCommandeClient');
 const facturerCommandeClient = require('../services/commande-client/facturerCommandeClient');
 const setFacturePayee = require('../services/commande-client/setFacturePayee');
+const addFacturePaiement = require('../services/facturation/addFacturePaiement');
+const deleteFacturePaiement = require('../services/facturation/deleteFacturePaiement');
 const getFactureHtml = require('../services/commande-client/getFactureHtml');
 const generateFacturePdf = require('../services/commande-client/generateFacturePdf');
 const sendFactureToClient = require('../services/commande-client/sendFactureToClient');
@@ -50,6 +53,8 @@ const createCommandeFournisseur = require('../services/commande-fournisseur/crea
 const updateCommandeFournisseur = require('../services/commande-fournisseur/updateCommandeFournisseur');
 const enregistrerReceptionFournisseur = require('../services/commande-fournisseur/enregistrerReceptionFournisseur');
 const sendCommandeFournisseurToFournisseur = require('../services/commande-fournisseur/sendCommandeFournisseurToFournisseur');
+const { sendEmailSuccess, sendEmailErrorStatus } = require('../services/mail/sendEmailHttpResponse');
+const setCommandeFournisseurReglee = require('../services/commande-fournisseur/setCommandeFournisseurReglee');
 
 async function devisToCommandeClient(req, res) {
   try {
@@ -58,6 +63,16 @@ async function devisToCommandeClient(req, res) {
   } catch (error) {
     console.error('GDERPI workflow devisToCommandeClient:', error);
     res.status(400).json({ success: false, message: error.message || 'Erreur transformation devis' });
+  }
+}
+
+async function createCommandeClientHandler(req, res) {
+  try {
+    const item = await createCommandeClient(req.entrepriseDb, req.entrepriseId, req.body || {});
+    res.status(201).json({ success: true, data: item });
+  } catch (error) {
+    console.error('GDERPI workflow createCommandeClient:', error);
+    res.status(400).json({ success: false, message: error.message || 'Erreur création commande client' });
   }
 }
 
@@ -150,6 +165,42 @@ async function setFacturePayeeHandler(req, res) {
   }
 }
 
+async function addFacturePaiementHandler(req, res) {
+  try {
+    const item = await addFacturePaiement(
+      req.entrepriseDb,
+      req.entrepriseId,
+      req.params.id,
+      req.params.factureId,
+      req.body || {}
+    );
+    res.status(201).json({ success: true, data: item });
+  } catch (error) {
+    console.error('GDERPI workflow addFacturePaiement:', error);
+    const status = error.message === 'Commande client introuvable' || error.message === 'Facture introuvable' ? 404 : 400;
+    res.status(status).json({ success: false, message: error.message || 'Erreur enregistrement paiement' });
+  }
+}
+
+async function deleteFacturePaiementHandler(req, res) {
+  try {
+    const item = await deleteFacturePaiement(
+      req.entrepriseDb,
+      req.entrepriseId,
+      req.params.id,
+      req.params.factureId,
+      req.params.paiementId
+    );
+    res.json({ success: true, data: item });
+  } catch (error) {
+    console.error('GDERPI workflow deleteFacturePaiement:', error);
+    const known = error.message === 'Commande client introuvable'
+      || error.message === 'Facture introuvable'
+      || error.message === 'Paiement introuvable';
+    res.status(known ? 404 : 400).json({ success: false, message: error.message || 'Erreur suppression paiement' });
+  }
+}
+
 async function renderFactureHtmlHandler(req, res) {
   try {
     const factureId = req.params.factureId || req.query.factureId || null;
@@ -201,10 +252,10 @@ async function sendFactureToClientHandler(req, res) {
       { ...(req.body || {}), factureId: req.params.factureId || req.body?.factureId },
       req
     );
-    res.json({ success: true, data });
+    sendEmailSuccess(res, data, 'Facture envoyée');
   } catch (error) {
     console.error('GDERPI workflow sendFactureToClient:', error);
-    const status = error.message === 'Commande client introuvable' ? 404 : 400;
+    const status = sendEmailErrorStatus(error);
     res.status(status).json({ success: false, message: error.message || 'Erreur envoi facture' });
   }
 }
@@ -279,10 +330,10 @@ async function sendAvoirToClientHandler(req, res) {
       },
       req
     );
-    res.json({ success: true, data });
+    sendEmailSuccess(res, data, 'Avoir envoyé');
   } catch (error) {
     console.error('GDERPI workflow sendAvoirToClient:', error);
-    const status = error.message === 'Commande client introuvable' ? 404 : 400;
+    const status = sendEmailErrorStatus(error);
     res.status(status).json({ success: false, message: error.message || 'Erreur envoi avoir' });
   }
 }
@@ -315,10 +366,10 @@ async function sendCommandeClientToClientHandler(req, res) {
       req.body || {},
       req
     );
-    res.json({ success: true, data });
+    sendEmailSuccess(res, data, 'Accusé de réception envoyé');
   } catch (error) {
     console.error('GDERPI workflow sendCommandeClientToClient:', error);
-    const status = error.message === 'Commande client introuvable' ? 404 : 400;
+    const status = sendEmailErrorStatus(error);
     res.status(status).json({ success: false, message: error.message || 'Erreur envoi accusé de réception' });
   }
 }
@@ -570,7 +621,8 @@ async function listCommandesFournisseurHandler(req, res) {
       fournisseurId: req.query.fournisseurId,
       commandeClientId: req.query.commandeClientId,
       search: req.query.q || req.query.search,
-      enAttente: req.query.enAttente === '1' || req.query.enAttente === 'true'
+      enAttente: req.query.enAttente === '1' || req.query.enAttente === 'true',
+      reglee: req.query.reglee != null ? String(req.query.reglee).trim() : ''
     });
     res.json({ success: true, data });
   } catch (error) {
@@ -593,17 +645,18 @@ async function getCommandeFournisseur(req, res) {
 async function updateCommandeFournisseurStatusHandler(req, res) {
   try {
     const statut = req.body?.statut || req.body?.status;
+    const sendEmail = req.body?.sendEmail !== false;
     const item = await updateCommandeFournisseurStatus(
       req.entrepriseDb,
       req.entrepriseId,
       req.params.id,
       statut,
-      { req, emailPayload: req.body || {} }
+      { req, sendEmail, emailPayload: req.body || {} }
     );
     res.json({ success: true, data: item });
   } catch (error) {
     console.error('GDERPI workflow updateCommandeFournisseurStatus:', error);
-    const status = error.message === 'Commande fournisseur introuvable' ? 404 : 400;
+    const status = sendEmailErrorStatus(error);
     res.status(status).json({ success: false, message: error.message || 'Erreur mise à jour statut' });
   }
 }
@@ -617,10 +670,10 @@ async function sendCommandeFournisseurHandler(req, res) {
       req.body || {},
       req
     );
-    res.json({ success: true, data });
+    sendEmailSuccess(res, data, 'E-mail envoyé au fournisseur');
   } catch (error) {
     console.error('GDERPI workflow sendCommandeFournisseur:', error);
-    const status = error.message === 'Commande fournisseur introuvable' ? 404 : 400;
+    const status = sendEmailErrorStatus(error);
     res.status(status).json({ success: false, message: error.message || 'Erreur envoi e-mail fournisseur' });
   }
 }
@@ -632,6 +685,23 @@ async function createCommandeFournisseurHandler(req, res) {
   } catch (error) {
     console.error('GDERPI workflow createCommandeFournisseur:', error);
     res.status(400).json({ success: false, message: error.message || 'Erreur création commande fournisseur' });
+  }
+}
+
+async function setCommandeFournisseurRegleeHandler(req, res) {
+  try {
+    const reglee = req.body?.reglee ?? req.body?.regle ?? req.body?.payee ?? req.body?.paid;
+    const item = await setCommandeFournisseurReglee(
+      req.entrepriseDb,
+      req.entrepriseId,
+      req.params.id,
+      reglee
+    );
+    res.json({ success: true, data: item });
+  } catch (error) {
+    console.error('GDERPI workflow setCommandeFournisseurReglee:', error);
+    const status = error.message === 'Commande fournisseur introuvable' ? 404 : 400;
+    res.status(status).json({ success: false, message: error.message || 'Erreur mise à jour règlement' });
   }
 }
 
@@ -648,12 +718,15 @@ async function updateCommandeFournisseurHandler(req, res) {
 
 module.exports = {
   devisToCommandeClient,
+  createCommandeClient: createCommandeClientHandler,
   listCommandesClient: listCommandesClientHandler,
   getCommandeClient,
   updateCommandeClient: updateCommandeClientHandler,
   updateCommandeClientStatus: updateCommandeClientStatusHandler,
   facturerCommandeClient: facturerCommandeClientHandler,
   setFacturePayee: setFacturePayeeHandler,
+  addFacturePaiement: addFacturePaiementHandler,
+  deleteFacturePaiement: deleteFacturePaiementHandler,
   renderFactureHtml: renderFactureHtmlHandler,
   downloadFacturePdf,
   sendFactureToClient: sendFactureToClientHandler,
@@ -682,6 +755,7 @@ module.exports = {
   getCommandeFournisseur,
   updateCommandeFournisseur: updateCommandeFournisseurHandler,
   updateCommandeFournisseurStatus: updateCommandeFournisseurStatusHandler,
+  setCommandeFournisseurReglee: setCommandeFournisseurRegleeHandler,
   sendCommandeFournisseur: sendCommandeFournisseurHandler,
   enregistrerReceptionFournisseur: enregistrerReceptionFournisseurHandler,
   renderCommandeFournisseurHtml: renderCommandeFournisseurHtmlHandler,
